@@ -1,0 +1,2 @@
+# EmoLens AI
+Mobile research prototype for voluntary facial movement and acoustic measurement. MediaPipe blendshapes are not validated FACS scores. The app does not infer deception or hidden emotions. Camera and microphone are processed in the browser; external model resources require network access. Serve via HTTPS. Enable GitHub Pages from main / root. This prototype has not been validated or tested on a physical phone.
