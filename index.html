@@ -1,13 +1,225 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#101923"><link rel="manifest" href="./manifest.webmanifest"><title>EmoLens AI</title><style>*{box-sizing:border-box}body{margin:0;background:#101923;color:#edf5fa;font:16px system-ui}main{max-width:640px;margin:auto;padding:16px}h1{color:#7ce6d0;margin:0}p,small{color:#b4c4d2;line-height:1.5}section{background:#192633;padding:16px;border-radius:16px;margin:12px 0}video{width:100%;max-height:45vh;background:#080e15;border-radius:12px;transform:scaleX(-1)}button,select{font:inherit;margin:5px 0;padding:12px;border-radius:10px;max-width:100%}button{background:#7ce6d0;color:#10242a;border:0;font-weight:700;width:100%;min-height:48px}button:disabled{opacity:.45}meter{width:100%}canvas{width:100%;height:160px}#status{color:#7ce6d0}</style></head><body><main><h1>EmoLens AI</h1><p>Mobile research prototype 0.4</p><section><video id="v" playsinline muted></video><button id="start">Start selfie + microphone</button><button id="stop" disabled>Stop</button><p id="status" role="status">Ready. Allow camera and microphone access when prompted.</p><small>Use on yourself or with informed consent. This app does not intentionally record or upload camera or microphone data. Model files load from external servers. No inference of truthfulness or hidden emotion.</small></section><section><h2>Live expression pattern</h2><h1 id="pattern" aria-live="polite">Start camera</h1><p id="evidence">Waiting for face tracking.</p><small>Rule-based description of visible movements, not a reading of inner emotion or a validated classifier.</small><h2>Facial movement</h2><div id="face">No measurements yet.</div><small>MediaPipe blendshape estimates, not validated FACS scores. Approximate correspondences shown below.</small><h2>Vocal signal</h2><div id="voice">No measurements yet.</div></section><section><h2>Activity timeline</h2><canvas id="chart" width="640" height="160"></canvas><small>Mint: mean selected facial coefficients. Amber: audio RMS. Different quantities, not emotion scores. Brief movements may be missed.</small></section><section><h2>How did you feel? (manual self-report)</h2><select id="emotion"><option>Select your own feeling</option><option>Happiness</option><option>Sadness</option><option>Anger</option><option>Fear</option><option>Surprise</option><option>Disgust</option><option>Contempt</option><option>Mixed / other</option></select><button id="label" disabled>Add self-report</button><div id="labels"></div><button id="save" disabled>Export measurements CSV</button></section></main><script type="module">
-const $=id=>document.getElementById(id),v=$('v');let model,stream,ctx,an,source,timer,epoch,rows=[],labels=[],generation=0;
-const groups={'Inner brow raise (AU1-like)':['browInnerUp'],'Outer brow raise (AU2-like)':['browOuterUpLeft','browOuterUpRight'],'Brow lower (AU4-like)':['browDownLeft','browDownRight'],'Smile movement (AU12-like)':['mouthSmileLeft','mouthSmileRight'],'Lip press (AU24-like)':['mouthPressLeft','mouthPressRight'],'Jaw opening':['jawOpen'],'Eye closure':['eyeBlinkLeft','eyeBlinkRight']};
-function describe(m){const b=k=>m[k]??0,avg=(a,c)=>(b(a)+b(c))/2;const smile=avg('mouthSmileLeft','mouthSmileRight'),outer=avg('browOuterUpLeft','browOuterUpRight'),lower=avg('browDownLeft','browDownRight'),wide=avg('eyeWideLeft','eyeWideRight'),nose=avg('noseSneerLeft','noseSneerRight'),frown=avg('mouthFrownLeft','mouthFrownRight'),press=avg('mouthPressLeft','mouthPressRight'),jaw=b('jawOpen'),inner=b('browInnerUp'),stretch=avg('mouthStretchLeft','mouthStretchRight');const candidates=[['Smile',smile,'Both lip corners pulled upward'],['Raised brows + open mouth',Math.min(Math.max(outer,inner),jaw),'Brow raising with jaw opening'],['Brow lowering + lip pressing',Math.min(lower,press),'Lowered brows and pressed lips'],['Nose wrinkle',nose,'Nose sneer movement'],['Downturned lip corners + inner brow raise',Math.min(frown,inner),'Lip corners down and inner brows up'],['Wide eyes + stretched lips',Math.min(wide,stretch),'Eye widening and lip stretching'],['Asymmetric lip corner pull',Math.abs(b('mouthSmileLeft')-b('mouthSmileRight')),'Unequal lip corner movement'],['Brow lowering',lower,'Brow lowering movement'],['Raised brows',Math.max(outer,inner),'Brow raising movement'],['Open mouth',jaw,'Jaw opening (also common during speech)']].sort((a,b)=>b[1]-a[1]);const c=candidates[0];$('pattern').textContent=c[1]>=.22?c[0]:'No prominent pattern';$('evidence').textContent=c[1]>=.22?c[2]:'Selected movement coefficients below the experimental threshold.';return c[1]>=.22?c[0]:'No prominent pattern'}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>EmoLens AI 0.5 Research Prototype</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f7f5f0;color:#24313a;font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:680px;margin:auto;padding:28px 20px 48px}h1{font-size:2.2rem;font-weight:650;letter-spacing:-.03em;margin:.1em 0;color:#24313a}h2{font-size:1rem;font-weight:650;margin:.2em 0 .7em;color:#40515c}p,small{color:#6b7a83;line-height:1.6}section{background:#fffdf9;padding:22px;border:1px solid #e8e2d8;border-radius:24px;margin:16px 0;box-shadow:0 8px 30px rgba(80,70,50,.05)}video{width:100%;max-height:42vh;background:#eef2ef;border-radius:18px;transform:scaleX(-1)}button,select{font:inherit;width:100%;min-height:50px;margin:6px 0;padding:12px 16px;border-radius:999px}button{background:#5f8f7b;color:white;border:0;font-weight:650}button:disabled{opacity:.4}button.secondary{background:#eef2ef;color:#40515c}select{background:white;border:1px solid #ddd6ca;color:#24313a}meter{width:100%;height:8px;appearance:none}meter::-webkit-meter-bar{background:#eef0ec;border:0;border-radius:99px}meter::-webkit-meter-optimum-value{background:#8fb8a4;border-radius:99px}.row{margin:10px 0;color:#40515c}.big{font-size:2rem;font-weight:650;letter-spacing:-.02em;color:#24313a}canvas{width:100%;height:130px;background:#fbfaf7;border-radius:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.eyebrow{color:#7a9a89;font-size:.82rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}@media(max-width:560px){.grid{grid-template-columns:1fr}main{padding:20px 14px 40px}section{padding:18px}}</style></head><body><main>
+<p class="eyebrow">Facial movement · Voice · Self-report</p><h1>EmoLens</h1><p>See the signals. Understand the pattern. Research prototype 0.5.</p>
+<section>
+<video id="v" playsinline muted></video>
+<button id="startBoth">Start camera + microphone</button>
+<div class="grid"><button id="startCam" class="secondary">Camera only</button><button id="startMic" class="secondary">Microphone only</button></div>
+<button id="calibrate" class="secondary" disabled>Calibrate neutral baseline, 5 seconds</button>
+<button id="stop" disabled>Stop</button>
+<p id="status" role="status">Ready. Use on yourself or with informed consent.</p>
+<small>Processed in your browser. No intentional recording or upload. External model files load from CDN. MediaPipe blendshapes are estimates, not validated FACS scores. Emotion labels below are probabilistic hypotheses from observable signals, not proof of hidden feelings, truthfulness, or deception.</small>
+</section>
+<section><h2>Most likely observable pattern</h2><div id="pattern" class="big">Not started</div><p id="evidence">Waiting for measurements.</p>
+<h2>Emotion hypotheses, ranked</h2><div id="emotions">No measurements yet.</div>
+<small>Scores combine AU-like facial movement relative to your neutral baseline, brief micro-movement spikes, and vocal arousal. Low scores mean weak evidence, not absence of emotion.</small></section>
+<section><h2>Action Unit-like movements</h2><div id="aus">No measurements yet.</div></section>
+<section><h2>Micro-movement events</h2><div id="micros">None detected yet.</div><small>Brief rises above baseline lasting roughly 80 to 600 ms. Speech, blinking, head motion and lighting can create false events.</small></section>
+<section><h2>Vocal analysis</h2><div id="voice">No measurements yet.</div></section>
+<section><h2>Timeline</h2><canvas id="chart" width="680" height="150"></canvas><small>Mint facial activation, amber vocal energy.</small></section>
+<section><h2>Self-report</h2>
+<select id="feeling"><option value="">Select your own feeling</option><option>Happiness</option><option>Sadness</option><option>Anger</option><option>Fear</option><option>Surprise</option><option>Disgust</option><option>Contempt</option><option>Mixed / other</option></select>
+<button id="label" disabled>Add self-report</button><div id="labels"></div>
+<button id="save" disabled>Export CSV</button></section>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id), v=$('v');
+let model=null,stream=null,ctx=null,analyser=null,source=null,timer=null,epoch=0,rows=[],labels=[],micros=[],baseline={},calibratingUntil=0,calibrationSamples=[],lastAU={},eventState={},generation=0,mode='none';
+const AU={
+'AU1 Inner brow raise':['browInnerUp'],'AU2 Outer brow raise':['browOuterUpLeft','browOuterUpRight'],
+'AU4 Brow lower':['browDownLeft','browDownRight'],'AU5 Upper lid raise':['eyeWideLeft','eyeWideRight'],
+'AU6 Cheek raise':['cheekSquintLeft','cheekSquintRight'],'AU7 Lid tighten':['eyeSquintLeft','eyeSquintRight'],
+'AU9 Nose wrinkle':['noseSneerLeft','noseSneerRight'],'AU10 Upper lip raise':['mouthUpperUpLeft','mouthUpperUpRight'],
+'AU12 Lip corner pull':['mouthSmileLeft','mouthSmileRight'],'AU14 Dimpler':['mouthDimpleLeft','mouthDimpleRight'],
+'AU15 Lip corner depress':['mouthFrownLeft','mouthFrownRight'],'AU17 Chin raise':['mouthShrugLower'],
+'AU20 Lip stretch':['mouthStretchLeft','mouthStretchRight'],'AU23 Lip tighten':['mouthPressLeft','mouthPressRight'],
+'AU24 Lip press':['mouthPressLeft','mouthPressRight'],'AU25 Lips part':['mouthOpen'],'AU26 Jaw drop':['jawOpen'],
+'AU43 Eye closure':['eyeBlinkLeft','eyeBlinkRight']};
+const EMOTIONS={
+Happiness:['AU6 Cheek raise','AU12 Lip corner pull'],
+Sadness:['AU1 Inner brow raise','AU4 Brow lower','AU15 Lip corner depress'],
+Anger:['AU4 Brow lower','AU5 Upper lid raise','AU7 Lid tighten','AU23 Lip tighten'],
+Fear:['AU1 Inner brow raise','AU2 Outer brow raise','AU4 Brow lower','AU5 Upper lid raise','AU20 Lip stretch','AU26 Jaw drop'],
+Surprise:['AU1 Inner brow raise','AU2 Outer brow raise','AU5 Upper lid raise','AU26 Jaw drop'],
+Disgust:['AU9 Nose wrinkle','AU10 Upper lip raise','AU15 Lip corner depress'],
+Contempt:['AU12 Lip corner pull','AU14 Dimpler']};
 const status=s=>$('status').textContent=s;
-async function load(){if(model)return;const {FaceLandmarker,FilesetResolver}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm');const fs=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');model=await FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',outputFaceBlendshapes:true,numFaces:1})}
-function audio(){if(!an)return [null,null];const a=new Float32Array(an.fftSize);an.getFloatTimeDomainData(a);const rms=Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length);if(rms<.008)return[rms,null];const lo=Math.floor(ctx.sampleRate/450),hi=Math.min(Math.floor(ctx.sampleRate/70),a.length/2),cs=[];for(let l=lo;l<=hi;l++){let xy=0,xx=0,yy=0;for(let i=0;i<a.length-hi;i+=4){let x=a[i],y=a[i+l];xy+=x*y;xx+=x*x;yy+=y*y}cs[l]=xy/(Math.sqrt(xx*yy)||1)}for(let l=lo+1;l<hi;l++)if(cs[l]>.8&&cs[l]>cs[l-1]&&cs[l]>=cs[l+1])return[rms,ctx.sampleRate/l];return[rms,null]}
-function draw(){const c=$('chart'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);const subset=rows.slice(-250),first=subset[0]?.t||0,d=Math.max(1,(subset.at(-1)?.t||0)-first);for(const [k,col] of [['facial','#7ce6d0'],['rms','#efb65c']]){g.beginPath();g.strokeStyle=col;g.lineWidth=2;let prev=false;for(const r of subset){if(r[k]==null){prev=false;continue}const x=(r.t-first)/d*c.width,y=(1-r[k])*c.height;prev?g.lineTo(x,y):g.moveTo(x,y);prev=true}g.stroke()}}
-function sample(){if(v.readyState<2)return;let t=(performance.now()-epoch)/1000,vals={},facial=null;try{const a=model?.detectForVideo(v,performance.now()).faceBlendshapes?.[0]?.categories;if(a){let map=Object.fromEntries(a.map(x=>[x.categoryName,x.score]));vals.pattern=describe(map);$('face').replaceChildren();for(const [k,ks] of Object.entries(groups)){let n=ks.reduce((s,x)=>s+(map[x]??0),0)/ks.length;vals[k]=n;let div=document.createElement('div'),m=document.createElement('meter');div.textContent=k+' · '+n.toFixed(2);m.min=0;m.max=1;m.value=n;div.append(m);$('face').append(div)}facial=Object.values(vals).filter(x=>typeof x==='number').reduce((s,x)=>s+x,0)/Object.keys(groups).length}else {$('face').textContent='Face unavailable';$('pattern').textContent='No face tracked';$('evidence').textContent='Check lighting, camera angle and model status.';}}catch(e){$('face').textContent='Face measurement unavailable.';$('pattern').textContent='Tracking error';$('evidence').textContent=String(e)}const [rms,pitch]=audio();$('voice').textContent='RMS: '+(rms==null?'unavailable':rms.toFixed(3))+' | Pitch: '+(pitch==null?'No reliable voiced pitch':Math.round(pitch)+' Hz');rows.push({t,facial,rms,pitch,...vals});draw();$('save').disabled=false;if(t>=120){stop();status('Two-minute session complete. Export available.')}}
-function stop(){if($('pattern'))$('pattern').textContent='Session stopped';generation++;clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;source?.disconnect();source=null;an=null;v.srcObject=null;ctx?.close().catch(()=>{});ctx=null;$('start').disabled=false;$('stop').disabled=true;$('label').disabled=true}
-$('start').onclick=async()=>{stop();const id=generation;$('start').disabled=true;$('stop').disabled=false;rows=[];labels=[];$('pattern').textContent='Loading camera';$('labels').textContent='';$('save').disabled=true;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Use HTTPS in Chrome.');ctx=new AudioContext();await ctx.resume();const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:true});if(id!==generation){s.getTracks().forEach(t=>t.stop());return}stream=s;v.srcObject=s;await v.play();source=ctx.createMediaStreamSource(s);an=ctx.createAnalyser();an.fftSize=4096;source.connect(an);status('Loading facial model…');try{await load()}catch(e){if(id===generation)status('Face model unavailable; audio only.')}if(id!==generation)return;epoch=performance.now();timer=setInterval(sample,100);$('label').disabled=false;status(model?'Live measurements active.':'Live audio only.')}catch(e){if(id===generation){stop();status('Could not start: '+e.message)}}};
-$('stop').onclick=()=>{stop();status('Stopped. Export available measurements.')};$('label').onclick=()=>{labels.push({t:(performance.now()-epoch)/1000,self_report:$('emotion').value});$('labels').textContent=labels.map(x=>x.t.toFixed(1)+'s: '+x.self_report).join(' · ')};$('save').onclick=()=>{const cols=['t','facial','rms','pitch',...Object.keys(groups),'pattern','self_report'];const csv=[cols.join(','),...[...rows,...labels].sort((a,b)=>a.t-b.t).map(r=>cols.map(k=>r[k]??'').join(','))].join('\n');const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=u;a.download='emolens.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};window.addEventListener('pagehide',stop);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+const clamp=x=>Math.max(0,Math.min(1,x));
+async function loadModel(){
+ if(model)return true;
+ status('Loading facial model. This can take a few seconds.');
+ const {FaceLandmarker,FilesetResolver}=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/+esm');
+ const fs=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm');
+ model=await FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',outputFaceBlendshapes:true,numFaces:1});
+ return true;
+}
+function stopAll(message){
+ generation++;clearInterval(timer);timer=null;
+ stream?.getTracks().forEach(t=>t.stop());stream=null;
+ try{source?.disconnect()}catch{} source=null;analyser=null;v.srcObject=null;
+ ctx?.close().catch(()=>{});ctx=null;mode='none';
+ $('stop').disabled=true;$('calibrate').disabled=true;
+ $('label').disabled=rows.length===0;$('save').disabled=rows.length===0;
+ if(message)status(message);
+}
+async function start(wantVideo,wantAudio){
+ if(rows.length && !confirm('Start a new session? Unexported measurements from the current session will be cleared. Export first if you need them.'))return;
+ stopAll();const id=generation;rows=[];labels=[];micros=[];baseline={};lastAU={};eventState={};
+ $('labels').textContent='';$('micros').textContent='None detected yet.';$('save').disabled=true;
+ mode=wantVideo&&wantAudio?'both':wantVideo?'camera':'microphone';
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera and microphone need HTTPS in a supported browser.');
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:wantVideo?{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}}:false,
+   audio:wantAudio?{echoCancellation:true,noiseSuppression:true}:false});
+  if(id!==generation){stream.getTracks().forEach(t=>t.stop());return}
+  if(wantVideo){v.srcObject=stream;await v.play()}
+  if(wantAudio){
+   ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+   source=ctx.createMediaStreamSource(stream);analyser=ctx.createAnalyser();analyser.fftSize=4096;source.connect(analyser);
+  }
+  let faceReady=false;
+  if(wantVideo){try{faceReady=await loadModel()}catch(e){status('Facial model failed to load. Audio continues if enabled. Check connection and restart to retry the model.')}}
+  if(id!==generation)return;
+  epoch=performance.now();timer=setInterval(sample,80);
+  $('stop').disabled=false;$('calibrate').disabled=!wantVideo;$('label').disabled=false;
+  status(faceReady?'Live. Calibrate neutral baseline for better micro-movement detection.':wantVideo?'Live without facial model.':'Live microphone only.');
+ }catch(e){
+  stopAll();
+  const name=e?.name||'';
+  status(name==='NotAllowedError'?'Permission denied. Allow camera or microphone in browser site settings, or use a single-sensor mode.':
+   name==='NotFoundError'?'Requested camera or microphone was not found. Try the other single-sensor mode.':
+   name==='NotReadableError'?'Camera or microphone is busy in another app. Close it and try again.':
+   'Could not start: '+(e?.message||e));
+ }
+}
+function audioFeatures(){
+ if(!analyser||!ctx)return{rms:null,pitch:null,pitchVar:null,centroid:null,zcr:null,voiced:0};
+ const a=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(a);
+ let sum=0,cross=0;for(let i=0;i<a.length;i++){sum+=a[i]*a[i];if(i&&Math.sign(a[i])!==Math.sign(a[i-1]))cross++}
+ const rms=Math.sqrt(sum/a.length),zcr=cross/a.length;
+ const freq=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(freq);
+ let num=0,den=0;for(let i=0;i<freq.length;i++){num+=i*freq[i];den+=freq[i]}
+ const centroid=den?num/den*(ctx.sampleRate/2)/freq.length:null;
+ let pitch=null;
+ if(rms>=0.008){
+  const lo=Math.floor(ctx.sampleRate/450),hi=Math.min(Math.floor(ctx.sampleRate/70),a.length/2);let best=0,bestLag=null;
+  for(let lag=lo;lag<=hi;lag++){let xy=0,xx=0,yy=0;for(let i=0;i<a.length-hi;i+=4){const x=a[i],y=a[i+lag];xy+=x*y;xx+=x*x;yy+=y*y}
+   const c=xy/(Math.sqrt(xx*yy)||1);if(c>best){best=c;bestLag=lag}}
+  if(best>0.78&&bestLag)pitch=ctx.sampleRate/bestLag;
+ }
+ const recent=rows.slice(-30).map(r=>r.pitch).filter(Boolean);
+ let pitchVar=null;if(recent.length>4){const m=recent.reduce((s,x)=>s+x,0)/recent.length;pitchVar=Math.sqrt(recent.reduce((s,x)=>s+(x-m)**2,0)/recent.length)}
+ return{rms,pitch,pitchVar,centroid,zcr,voiced:pitch?1:0};
+}
+function auValues(map){
+ const out={};
+ for(const [name,keys] of Object.entries(AU)){
+  const raw=keys.reduce((s,k)=>s+(map[k]||0),0)/keys.length;
+  const base=baseline[name]||0;
+  out[name]=clamp((raw-base)*1.6);
+ }
+ return out;
+}
+function detectMicros(au,t){
+ for(const [name,value] of Object.entries(au)){
+  const prev=lastAU[name]||0,state=eventState[name]||{active:false,start:0,peak:0};
+  if(!state.active&&value>0.16&&value-prev>0.035){state.active=true;state.start=t;state.peak=value}
+  else if(state.active){
+   state.peak=Math.max(state.peak,value);
+   const dur=t-state.start;
+   if(value<0.09||dur>0.9){
+    if(dur>=0.06&&dur<=0.75&&state.peak>=0.18){
+     micros.push({t:state.start,au:name,peak:+state.peak.toFixed(3),duration_ms:Math.round(dur*1000)});
+     $('micros').innerHTML=micros.slice(-8).reverse().map(m=>`${m.t.toFixed(1)}s · ${m.au} · peak ${m.peak} · ${m.duration_ms} ms`).join('<br>');
+    }
+    state.active=false;state.peak=0;
+   }
+  }
+  eventState[name]=state;lastAU[name]=value;
+ }
+}
+function emotionScores(au,voice){
+ const vocalArousal=voice.rms==null?0:clamp((voice.rms-0.01)*8);
+ const pitchEnergy=voice.pitchVar==null?0:clamp(voice.pitchVar/45);
+ const scores={};
+ for(const [emotion,aus] of Object.entries(EMOTIONS)){
+  const vals=aus.map(a=>au[a]||0).sort((a,b)=>b-a);
+  const facial=vals.length?(vals[0]*0.55+(vals[1]||0)*0.3+(vals[2]||0)*0.15):0;
+  let score=facial;
+  if(['Anger','Fear','Surprise','Happiness'].includes(emotion))score=clamp(score*0.85+vocalArousal*0.1+pitchEnergy*0.05);
+  if(emotion==='Sadness')score=clamp(score*0.95+(voice.rms!=null&&voice.rms<0.03?0.03:0));
+  if(emotion==='Contempt')score*=0.75;
+  scores[emotion]=score;
+ }
+ return Object.entries(scores).sort((a,b)=>b[1]-a[1]);
+}
+function renderMeters(el,entries){
+ el.innerHTML=entries.map(([name,value])=>`<div class="row">${name} · ${value.toFixed(2)}<meter min="0" max="1" value="${value}"></meter></div>`).join('');
+}
+function draw(){
+ const c=$('chart'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+ const sub=rows.slice(-300),first=sub[0]?.t||0,d=Math.max(1,(sub.at(-1)?.t||0)-first);
+ for(const [key,color] of [['facial','#7aa78f'],['rms','#d9a05b']]){
+  g.beginPath();g.strokeStyle=color;g.lineWidth=2;let prev=false;
+  for(const r of sub){if(r[key]==null){prev=false;continue}const x=(r.t-first)/d*c.width,y=(1-clamp(key==='rms'?r[key]*6:r[key]))*c.height;prev?g.lineTo(x,y):g.moveTo(x,y);prev=true}
+  g.stroke();
+ }
+}
+function sample(){
+ const t=(performance.now()-epoch)/1000;let au={},facial=null,pattern='No face tracked';
+ if(mode!=='microphone'&&model&&v.readyState>=2){
+  try{
+   const cats=model.detectForVideo(v,performance.now()).faceBlendshapes?.[0]?.categories;
+   if(cats){
+    const map=Object.fromEntries(cats.map(x=>[x.categoryName,x.score]));
+    if(performance.now()<calibratingUntil){
+     calibrationSamples.push(auValuesRaw(map));
+     status('Calibrating neutral baseline. Relax face, look at camera. '+Math.max(0,Math.ceil((calibratingUntil-performance.now())/1000))+'s');
+    }else if(calibrationSamples.length){
+     for(const name of Object.keys(AU))baseline[name]=calibrationSamples.reduce((s,x)=>s+(x[name]||0),0)/calibrationSamples.length;
+     calibrationSamples=[];status('Neutral baseline calibrated. Live measurements active.');
+    }
+    au=auValues(map);detectMicros(au,t);
+    facial=Object.values(au).reduce((s,x)=>s+x,0)/Object.keys(au).length;
+    renderMeters($('aus'),Object.entries(au).sort((a,b)=>b[1]-a[1]));
+   }else{$('aus').textContent='Face unavailable. Check framing and lighting.'}
+  }catch(e){$('aus').textContent='Facial tracking error: '+(e?.message||e)}
+ }
+ const voice=audioFeatures();
+ $('voice').innerHTML=voice.rms==null?'Microphone off.':
+  `Energy RMS ${voice.rms.toFixed(3)}<br>Pitch ${voice.pitch?Math.round(voice.pitch)+' Hz':'no reliable voiced pitch'}<br>Pitch variation ${voice.pitchVar==null?'collecting':Math.round(voice.pitchVar)+' Hz'}<br>Spectral centroid ${voice.centroid?Math.round(voice.centroid)+' Hz':'unavailable'}<br>Zero crossing rate ${voice.zcr.toFixed(3)}`;
+ const ranked=emotionScores(au,voice);
+ renderMeters($('emotions'),ranked);
+ const top=ranked[0];
+ if(top&&top[1]>=0.18){pattern=top[0]+' pattern';$('evidence').textContent='Top hypothesis score '+top[1].toFixed(2)+'. Observable signals only, confirm with context and self-report.'}
+ else{pattern='No prominent pattern';$('evidence').textContent='Evidence is weak or below threshold.'}
+ $('pattern').textContent=pattern;
+ rows.push({t:+t.toFixed(3),facial,rms:voice.rms,pitch:voice.pitch,pitch_var:voice.pitchVar,centroid:voice.centroid,zcr:voice.zcr,pattern,top_emotion:top?.[0]||'',top_score:top?+top[1].toFixed(3):'',...au});
+ $('save').disabled=false;$('label').disabled=false;draw();
+ if(t>=180)stopAll('Three-minute session complete. Export available.');
+}
+function auValuesRaw(map){const out={};for(const [name,keys] of Object.entries(AU))out[name]=keys.reduce((s,k)=>s+(map[k]||0),0)/keys.length;return out}
+$('startBoth').onclick=()=>start(true,true);
+$('startCam').onclick=()=>start(true,false);
+$('startMic').onclick=()=>start(false,true);
+$('stop').onclick=()=>stopAll('Stopped. Self-report and export remain available.');
+$('calibrate').onclick=()=>{calibrationSamples=[];calibratingUntil=performance.now()+5000;status('Calibrating neutral baseline for 5 seconds.')};
+$('label').onclick=()=>{
+ const feeling=$('feeling').value;if(!feeling){status('Choose a feeling before adding self-report.');return}
+ const t=rows.at(-1)?.t||0;labels.push({t,self_report:feeling});
+ $('labels').textContent=labels.map(x=>x.t.toFixed(1)+'s: '+x.self_report).join(' · ');
+};
+$('save').onclick=()=>{
+ const cols=['t','facial','rms','pitch','pitch_var','centroid','zcr','pattern','top_emotion','top_score',...Object.keys(AU),'self_report','micro_au','micro_peak','micro_duration_ms'];
+ const all=[...rows,...labels.map(x=>({t:x.t,self_report:x.self_report})),...micros.map(x=>({t:x.t,micro_au:x.au,micro_peak:x.peak,micro_duration_ms:x.duration_ms}))].sort((a,b)=>a.t-b.t);
+ const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';
+ const csv=['# EmoLens AI 0.5 research prototype','# Exported '+new Date().toISOString(),'# Blendshapes are not validated FACS scores; emotion labels are hypotheses',cols.join(','),...all.map(r=>cols.map(k=>esc(r[k])).join(','))].join('\n');
+ const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');
+ a.href=u;a.download='emolens-'+new Date().toISOString().replaceAll(':','-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&timer)status('App backgrounded. Measurements may pause or gap.')});
+window.addEventListener('pagehide',()=>stopAll());
 </script></body></html>
