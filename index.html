@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>EmoLens AI 0.7 Research Prototype</title>
+<title>EmoLens AI 0.8 Research Prototype</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#f7f5f0;color:#24313a;font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:680px;margin:auto;padding:28px 20px 48px}h1{font-size:2.2rem;font-weight:650;letter-spacing:-.03em;margin:.1em 0;color:#24313a}h2{font-size:1rem;font-weight:650;margin:.2em 0 .7em;color:#40515c}p,small{color:#6b7a83;line-height:1.6}section{background:#fffdf9;padding:22px;border:1px solid #e8e2d8;border-radius:24px;margin:16px 0;box-shadow:0 8px 30px rgba(80,70,50,.05)}video{width:100%;max-height:42vh;background:#eef2ef;border-radius:18px;transform:scaleX(-1)}button,select{font:inherit;width:100%;min-height:50px;margin:6px 0;padding:12px 16px;border-radius:999px}button{background:#5f8f7b;color:white;border:0;font-weight:650}button:disabled{opacity:.4}button.secondary{background:#eef2ef;color:#40515c}select{background:white;border:1px solid #ddd6ca;color:#24313a}meter{width:100%;height:8px;appearance:none}meter::-webkit-meter-bar{background:#eef0ec;border:0;border-radius:99px}meter::-webkit-meter-optimum-value{background:#8fb8a4;border-radius:99px}.row{margin:10px 0;color:#40515c}.big{font-size:2rem;font-weight:650;letter-spacing:-.02em;color:#24313a}canvas{width:100%;height:130px;background:#fbfaf7;border-radius:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.eyebrow{color:#7a9a89;font-size:.82rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}@media(max-width:560px){.grid{grid-template-columns:1fr}main{padding:20px 14px 40px}section{padding:18px}}</style></head><body><main>
-<p class="eyebrow">Facial movement · Voice · Self-report</p><h1>EmoLens</h1><p>See the signals. Understand the pattern. Research prototype 0.7.</p>
+<p class="eyebrow">Facial movement · Voice · Self-report</p><h1>EmoLens</h1><p>See the signals. Understand the pattern. Research prototype 0.8.</p>
 <section>
 <video id="v" playsinline muted></video>
 <button id="startBoth">Start camera + microphone</button>
@@ -13,12 +13,12 @@
 <small>Processed in your browser. No intentional recording or upload. External model files load from CDN. MediaPipe blendshapes are estimates, not validated FACS scores. Emotion labels below are probabilistic hypotheses from observable signals, not proof of hidden feelings, truthfulness, or deception.</small>
 </section>
 <section style="text-align:center;padding:36px 22px"><p class="eyebrow">Underlying emotion</p><div id="pattern" class="big" style="font-size:3.4rem;line-height:1.05">Ready</div><p id="evidence">Calibrate, then just be natural.</p><div id="emotions" style="display:none"></div></section>
-<details><summary>Research details</summary><section><h2>Signal consistency</h2><div id="consistency" class="big">Calibrate first</div><p id="consistencyEvidence">Deviation from baseline and face voice mismatch. This is not lie detection.</p></section>
+<section><h2>Signal consistency</h2><div id="consistency" class="big">Calibrate first</div><p id="consistencyEvidence">Deviation from baseline and face voice mismatch. This is not lie detection.</p></section>
 <section><h2>Action Unit-like movements</h2><div id="aus">No measurements yet.</div></section>
 <section><h2>Micro-movement events</h2><div id="micros">None detected yet.</div><small>Brief rises above baseline lasting roughly 80 to 600 ms. Speech, blinking, head motion and lighting can create false events.</small></section>
 <section><h2>Vocal analysis</h2><div id="voice">No measurements yet.</div></section>
 <section><h2>Timeline</h2><canvas id="chart" width="680" height="150"></canvas><small>Mint facial activation, amber vocal energy.</small></section>
-</details><section><h2>Self-report</h2>
+<section><h2>Self-report</h2>
 <select id="feeling"><option value="">Select your own feeling</option><option>Happiness</option><option>Sadness</option><option>Anger</option><option>Fear</option><option>Surprise</option><option>Disgust</option><option>Contempt</option><option>Mixed / other</option></select>
 <button id="label" disabled>Add self-report</button><div id="labels"></div>
 <button id="save" disabled>Export CSV</button></section>
@@ -107,7 +107,7 @@ function audioFeatures(){
   const lo=Math.floor(ctx.sampleRate/450),hi=Math.min(Math.floor(ctx.sampleRate/70),a.length/2);let best=0,bestLag=null;
   for(let lag=lo;lag<=hi;lag++){let xy=0,xx=0,yy=0;for(let i=0;i<a.length-hi;i+=4){const x=a[i],y=a[i+lag];xy+=x*y;xx+=x*x;yy+=y*y}
    const c=xy/(Math.sqrt(xx*yy)||1);if(c>best){best=c;bestLag=lag}}
-  if(best>0.78&&bestLag)pitch=ctx.sampleRate/bestLag;
+  if(best>0.88&&bestLag)pitch=ctx.sampleRate/bestLag;
  }
  const recent=rows.slice(-30).map(r=>r.pitch).filter(Boolean);
  let pitchVar=null;if(recent.length>4){const m=recent.reduce((s,x)=>s+x,0)/recent.length;pitchVar=Math.sqrt(recent.reduce((s,x)=>s+(x-m)**2,0)/recent.length)}
@@ -118,7 +118,7 @@ function auValues(map){
  for(const [name,keys] of Object.entries(AU)){
   const raw=keys.reduce((s,k)=>s+(map[k]||0),0)/keys.length;
   const base=baseline[name]||0;
-  out[name]=clamp((raw-base)*1.6);
+  const gain=name.startsWith('AU4')||name.startsWith('AU7')||name.startsWith('AU23')||name.startsWith('AU1')?2.4:1.7;out[name]=clamp((raw-base)*gain);
  }
  return out;
 }
@@ -130,7 +130,7 @@ function detectMicros(au,t){
    state.peak=Math.max(state.peak,value);
    const dur=t-state.start;
    if(value<0.09||dur>0.9){
-    if(dur>=0.06&&dur<=0.75&&state.peak>=0.18){
+    if(dur>=0.06&&dur<=0.85&&state.peak>=0.18){
      micros.push({t:state.start,au:name,peak:+state.peak.toFixed(3),duration_ms:Math.round(dur*1000)});
      $('micros').innerHTML=micros.slice(-8).reverse().map(m=>`${m.t.toFixed(1)}s · ${m.au} · peak ${m.peak} · ${m.duration_ms} ms`).join('<br>');
     }
@@ -142,31 +142,17 @@ function detectMicros(au,t){
 }
 function emotionScores(au,voice){
  const g=n=>au[n]||0;
- const vocalArousal=voice.rms==null?0:clamp((voice.rms-0.01)*8);
- const pitchEnergy=voice.pitchVar==null?0:clamp(voice.pitchVar/45);
  const au1=g('AU1 Inner brow raise'),au2=g('AU2 Outer brow raise'),au4=g('AU4 Brow lower'),au5=g('AU5 Upper lid raise'),au6=g('AU6 Cheek raise'),au7=g('AU7 Lid tighten'),au9=g('AU9 Nose wrinkle'),au10=g('AU10 Upper lip raise'),au12=g('AU12 Lip corner pull'),au14=g('AU14 Dimpler'),au15=g('AU15 Lip corner depress'),au17=g('AU17 Chin raise'),au20=g('AU20 Lip stretch'),au23=g('AU23 Lip tighten'),au26=g('AU26 Jaw drop');
- // Ekman-style prototypes with required combinations and negative evidence.
- // Sadness and anger share AU4, so AU4 alone must never decide anger.
- const sadnessCore=Math.min(au1,Math.max(au15,au17));
- const angerCore=Math.min(au4,Math.max(au5,au7),Math.max(au23,au20*0.7));
  const scores={
-  Happiness:clamp((au12*0.72+Math.min(au12,au6)*0.38)-au15*0.22-au9*0.12),
-  Sadness:clamp((sadnessCore*0.72+au1*0.16+au15*0.18+au17*0.1)-au5*0.16-au7*0.1-au12*0.18),
-  Anger:clamp((angerCore*0.78+au4*0.1+Math.max(au5,au7*(1-au6))*0.14+au23*(1-au12)*0.12)-au1*0.34-au15*0.28-au17*0.16-au12*0.55-au6*0.3),
-  Fear:clamp(Math.min(Math.max(au1,au2),au5,Math.max(au20,au26))*0.82+au2*0.12-au12*0.16-au23*0.1),
-  Surprise:clamp(Math.min(Math.max(au1,au2),au5,au26)*0.9-au4*0.22-au15*0.14),
-  Disgust:clamp(Math.min(au9,Math.max(au10,au15))*0.85+au9*0.15-au12*0.18),
-  Contempt:clamp(Math.min(au12,Math.max(au14,au12*0.7))*0.72-au6*0.18-au15*0.12)
+  Happiness:clamp(au12*0.85+au6*0.35-au15*0.25-au9*0.15),
+  Sadness:clamp(au1*0.45+au15*0.45+au17*0.25+Math.min(au1,au15)*0.35-au12*0.3-au5*0.12),
+  Anger:clamp(au4*0.55+au7*0.3+au5*0.22+au23*0.3+Math.min(au4,Math.max(au7,au23))*0.3-au12*0.45-au6*0.22-au1*0.22-au15*0.18),
+  Fear:clamp(au1*0.3+au2*0.3+au5*0.35+au20*0.35+au26*0.22+Math.min(au5,Math.max(au20,au26))*0.3-au12*0.25-au23*0.12),
+  Surprise:clamp(au2*0.4+au1*0.25+au5*0.35+au26*0.4+Math.min(au2,au26)*0.3-au4*0.25-au15*0.15),
+  Disgust:clamp(au9*0.65+au10*0.4+au15*0.2+Math.min(au9,au10)*0.3-au12*0.25),
+  Contempt:clamp(au12*0.35+au14*0.4-au6*0.25-au15*0.1)
  };
- // Voice is supporting evidence only. Crying or sobbing tends to support sadness,
- // but loudness alone must not turn a sad face into anger.
- if(voice.rms!=null){
-  const softVoice=voice.rms<0.045?1:0;
-  const sobLike=softVoice&&voice.pitch!=null&&voice.pitch<240;
-  if(sobLike)scores.Sadness=clamp(scores.Sadness+0.08);
-  if(vocalArousal>0.55&&angerCore>0.12)scores.Anger=clamp(scores.Anger+0.05);
-  if(vocalArousal>0.35&&scores.Happiness>0.18)scores.Happiness=clamp(scores.Happiness+0.03);
- }
+ if(voice.rms!=null&&voice.rms<0.045&&voice.pitch!=null&&voice.pitch<240)scores.Sadness=clamp(scores.Sadness+0.06);
  return Object.entries(scores).sort((a,b)=>b[1]-a[1]);
 }
 function renderMeters(el,entries){
@@ -205,11 +191,11 @@ function sample(){
  $('voice').innerHTML=voice.rms==null?'Microphone off.':
   `Energy RMS ${voice.rms.toFixed(3)}<br>Pitch ${voice.pitch?Math.round(voice.pitch)+' Hz':'no reliable voiced pitch'}<br>Pitch variation ${voice.pitchVar==null?'collecting':Math.round(voice.pitchVar)+' Hz'}<br>Spectral centroid ${voice.centroid?Math.round(voice.centroid)+' Hz':'unavailable'}<br>Zero crossing rate ${voice.zcr.toFixed(3)}`;
  const rawRanked=emotionScores(au,voice);
- for(const [name,value] of rawRanked)smoothedScores[name]=(smoothedScores[name]??value)*0.72+value*0.28;
+ for(const [name,value] of rawRanked)smoothedScores[name]=(smoothedScores[name]??value)*0.82+value*0.28;
  const ranked=Object.entries(smoothedScores).sort((a,b)=>b[1]-a[1]);
  renderMeters($('emotions'),ranked);
  const top=ranked[0];
- if(top&&top[1]>=0.18){pattern=top[0];$('evidence').textContent='Confidence '+Math.round(top[1]*100)+'% · observable signals only'}
+ if(top&&top[1]>=0.12){pattern=top[0];$('evidence').textContent='Strongest signals: '+Object.entries(au).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0].split(' ')[0]+' '+x[1].toFixed(2)).join(' · ')}
  else{pattern='Neutral';$('evidence').textContent='No strong emotion signal yet.'}
  $('pattern').textContent=pattern;
  const tension=clamp(Math.max(au['AU4 Brow lower']||0,au['AU23 Lip tighten']||0,au['AU7 Lid tighten']||0));
@@ -237,7 +223,7 @@ $('save').onclick=()=>{
  const cols=['t','consistency_deviation','facial','rms','pitch','pitch_var','centroid','zcr','pattern','top_emotion','top_score',...Object.keys(AU),'self_report','micro_au','micro_peak','micro_duration_ms'];
  const all=[...rows,...labels.map(x=>({t:x.t,self_report:x.self_report})),...micros.map(x=>({t:x.t,micro_au:x.au,micro_peak:x.peak,micro_duration_ms:x.duration_ms}))].sort((a,b)=>a.t-b.t);
  const esc=x=>'"'+String(x??'').replaceAll('"','""')+'"';
- const csv=['# EmoLens AI 0.7 research prototype','# Exported '+new Date().toISOString(),'# Blendshapes are not validated FACS scores; emotion labels are hypotheses',cols.join(','),...all.map(r=>cols.map(k=>esc(r[k])).join(','))].join('\n');
+ const csv=['# EmoLens AI 0.8 research prototype','# Exported '+new Date().toISOString(),'# Blendshapes are not validated FACS scores; emotion labels are hypotheses',cols.join(','),...all.map(r=>cols.map(k=>esc(r[k])).join(','))].join('\n');
  const u=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');
  a.href=u;a.download='emolens-'+new Date().toISOString().replaceAll(':','-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
 };
